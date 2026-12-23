@@ -1,0 +1,16 @@
+# DeskDive 极简配置（其余参数与默认危险黑名单已内置，也可在托盘「偏好设置」中可视化修改）
+input_mode: live          # live 持续语音 / ptt 按键说话 / text 纯文本
+
+brain:
+  url: https://api.deepseek.com/v1/chat/completions
+  model: deepseek-flash   # 兼容任意 OpenAI 格式多模态视觉模型接口
+  thinking: disabled      # disabled (极速) / low / enabled
+
+safety:
+  # 白名单：命中后即使属危险操作也会自动同意，无需按 F7
+  whitelist:
+    auto_approve_safe_open_app: true
+    hotkeys: []
+    keywords: []
+    apps: []
+    windows: []
