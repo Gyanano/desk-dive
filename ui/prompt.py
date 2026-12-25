@@ -5,9 +5,9 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
-import pywintypes
 import win32gui
 
+from executor.os_driver import force_foreground
 from telemetry import log
 from ui import theme
 from ui.components import KeycapBadge, LineEdit, SurfaceCardWidget
@@ -112,14 +112,14 @@ async def read_instruction(handler):
     dialog.show()
     dialog.raise_()
     dialog.activateWindow()
+    # F8 comes from a low-level hook, so Windows' foreground lock rejects activateWindow() above.
+    log("prompt_focus", focused=force_foreground(int(dialog.winId())))
     field.setFocus()
     try:
         code = await finished
         if code == QDialog.Accepted and field.text().strip():
             if previous and win32gui.GetForegroundWindow() != previous:
-                try:
-                    win32gui.SetForegroundWindow(previous)
-                except pywintypes.error:
+                if not force_foreground(previous):
                     log("command_cancelled", reason="unable_to_restore_foreground")
                     handler.overlay.notice("原窗口无法激活，已取消任务")
                     return None

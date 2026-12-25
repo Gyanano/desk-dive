@@ -319,8 +319,8 @@ def close_window_safe(target: str = "") -> str:
     return title
 
 
-def _force_foreground(hwnd: int) -> bool:
-    """Attempt SetForegroundWindow with AttachThreadInput / Alt-key / z-order fallbacks."""
+def force_foreground(hwnd: int) -> bool:
+    """Bring hwnd to the foreground; returns False if only the z-order fallback ran."""
     user = ct.windll.user32
     kernel = ct.windll.kernel32
     try:
@@ -361,8 +361,10 @@ def _force_foreground(hwnd: int) -> bool:
     # Final graceful fallback: raise window to top without crashing the step.
     try:
         flags = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW
+        topmost = bool(win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOPMOST)
         win32gui.SetWindowPos(hwnd, win32con.HWND_TOPMOST, 0, 0, 0, 0, flags)
-        win32gui.SetWindowPos(hwnd, win32con.HWND_NOTOPMOST, 0, 0, 0, 0, flags)
+        if not topmost:
+            win32gui.SetWindowPos(hwnd, win32con.HWND_NOTOPMOST, 0, 0, 0, 0, flags)
     except pywintypes.error:
         pass
     log("window_focus_fallback", hwnd=int(hwnd))
@@ -379,7 +381,7 @@ def focus_window_safe(target: str) -> str:
         win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
     else:
         win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
-    focused = _force_foreground(hwnd)
+    focused = force_foreground(hwnd)
     log("window_action", action="focus", hwnd=int(hwnd), focused=focused)
     return title
 
