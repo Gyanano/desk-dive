@@ -49,6 +49,7 @@ _EVENT_LEVELS = {
     "waiting_for_hotkey": LEVELS["DEBUG"],
     "state": LEVELS["DEBUG"],
     "input_event": LEVELS["DEBUG"],
+    "prompt_focus": LEVELS["DEBUG"],
     "http_stream": LEVELS["DEBUG"],
     "action_plan": LEVELS["DEBUG"],
     "action_end": LEVELS["DEBUG"],
