@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"deskdive/internal/config"
@@ -66,5 +67,67 @@ func TestClientAndSpeechGateMockServer(t *testing.T) {
 	}
 	if d, src := gate.Classify(context.Background(), GateInput{Text: "你一会儿去哪吃饭啊", State: "LISTENING"}); d != "ignore" || src != "cloud" {
 		t.Fatalf("expected cloud ignore, got (%s, %s)", d, src)
+	}
+}
+
+func TestPrefilterDoesNotHijackDictatedSentences(t *testing.T) {
+	dictated := []string{
+		"我刚才在微信里点开了那个搜索框，你说这正常吗？",
+		"帮我把这个长需求整理一下发给产品经理，看看他们怎么说？",
+	}
+	for _, s := range dictated {
+		if got := PrefilterGate(GateInput{Text: s, State: "LISTENING"}); got != "" {
+			t.Fatalf("expected empty prefilter for dictated sentence %q, got %q", s, got)
+		}
+	}
+	commands := []string{
+		"打开浏览器",
+		"把微信关掉",
+	}
+	for _, cmd := range commands {
+		if got := PrefilterGate(GateInput{Text: cmd, State: "LISTENING"}); got != "direct" {
+			t.Fatalf("expected prefilter direct for %q, got %q", cmd, got)
+		}
+	}
+
+	var capturedUserPrompt string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []Message `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		for _, m := range body.Messages {
+			if m.Role == "user" {
+				if s, ok := m.Content.(string); ok {
+					capturedUserPrompt = s
+				}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{
+				{"message": map[string]any{"content": `{"decision":"ignore"}`}},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, ".env")
+	_ = os.WriteFile(envPath, []byte("TEST_KEY=sk-mock-456\n"), 0o600)
+	cfg := config.Defaults().Brain
+	cfg.URL = srv.URL
+	cfg.APIKeyEnv = "TEST_KEY"
+	gate := &SpeechGate{Client: NewClient(cfg, envPath)}
+
+	d, src := gate.Classify(context.Background(), GateInput{
+		Text:          "帮我把这个长需求整理一下发给产品经理，看看他们怎么说？",
+		State:         "LISTENING",
+		ForegroundApp: "WeChat (WeChat.exe)",
+	})
+	if d != "ignore" || src != "cloud" {
+		t.Fatalf("expected cloud ignore, got (%s, %s)", d, src)
+	}
+	if !strings.Contains(capturedUserPrompt, "WeChat (WeChat.exe)") {
+		t.Fatalf("expected ForegroundApp in gate prompt, got %q", capturedUserPrompt)
 	}
 }

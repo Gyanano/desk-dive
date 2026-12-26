@@ -42,7 +42,9 @@ var (
 	user32                     = windows.NewLazySystemDLL("user32.dll")
 	shell32                    = windows.NewLazySystemDLL("shell32.dll")
 	kernel32                   = windows.NewLazySystemDLL("kernel32.dll")
+	dwmapi                     = windows.NewLazySystemDLL("dwmapi.dll")
 	procEnumWindows            = user32.NewProc("EnumWindows")
+	procDwmGetWindowAttribute  = dwmapi.NewProc("DwmGetWindowAttribute")
 	procIsWindowVisible        = user32.NewProc("IsWindowVisible")
 	procGetWindowTextW         = user32.NewProc("GetWindowTextW")
 	procGetWindowTextLengthW   = user32.NewProc("GetWindowTextLengthW")
@@ -66,12 +68,13 @@ var (
 )
 
 const (
-	wmClose        = 0x0010
-	swRestore      = 9
-	swMinimize     = 6
-	swShowNormal   = 1
-	cfUnicodeText  = 13
-	gmemMoveable   = 0x0002
+	wmClose       = 0x0010
+	swRestore     = 9
+	swMinimize    = 6
+	swShowNormal  = 1
+	cfUnicodeText = 13
+	gmemMoveable  = 0x0002
+	dwmwaCloaked  = 14
 )
 
 type WindowInfo struct {
@@ -179,6 +182,76 @@ func EnumOpenWindows(selfPID uint32) []WindowInfo {
 	copy(out, enumResults)
 	enumResults = nil
 	return out
+}
+
+func isWindowCloaked(hwnd uintptr) bool {
+	var cloaked uint32
+	hr, _, _ := procDwmGetWindowAttribute.Call(
+		hwnd,
+		dwmwaCloaked,
+		uintptr(unsafe.Pointer(&cloaked)),
+		unsafe.Sizeof(cloaked),
+	)
+	return hr == 0 && cloaked != 0
+}
+
+var (
+	voiceTypingMu     sync.Mutex
+	voiceTypingOnce   sync.Once
+	voiceTypingCB     uintptr
+	voiceTypingActive bool
+)
+
+func initVoiceTypingCallback() uintptr {
+	voiceTypingOnce.Do(func() {
+		voiceTypingCB = syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+			vis, _, _ := procIsWindowVisible.Call(hwnd)
+			if vis == 0 || isWindowCloaked(hwnd) {
+				return 1
+			}
+			var rc rect
+			procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
+			w := rc.Right - rc.Left
+			h := rc.Bottom - rc.Top
+			if w < 80 || h < 32 {
+				return 1
+			}
+			var pid uint32
+			procGetWindowThreadPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+			proc := strings.ToLower(processName(pid))
+			title := strings.ToLower(strings.TrimSpace(windowTitle(hwnd)))
+
+			matched := false
+			if proc == "textinputhost.exe" && w <= 640 && h <= 480 {
+				matched = true
+			} else if proc == "voiceaccess.exe" {
+				matched = true
+			} else if title != "" {
+				for _, kw := range []string{"voice typing", "语音输入", "语音听写", "voice access", "语音访问", "dictation"} {
+					if strings.Contains(title, kw) {
+						matched = true
+						break
+					}
+				}
+			}
+			if matched {
+				voiceTypingActive = true
+				return 0
+			}
+			return 1
+		})
+	})
+	return voiceTypingCB
+}
+
+// IsSystemVoiceTypingActive reports whether Windows Voice Typing (Win+H) or Voice Access is visibly open.
+func IsSystemVoiceTypingActive() bool {
+	cb := initVoiceTypingCallback()
+	voiceTypingMu.Lock()
+	defer voiceTypingMu.Unlock()
+	voiceTypingActive = false
+	procEnumWindows.Call(cb, 0)
+	return voiceTypingActive
 }
 
 func findWindow(substr string, selfPID uint32) (WindowInfo, bool) {

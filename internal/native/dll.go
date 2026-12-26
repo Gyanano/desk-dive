@@ -74,6 +74,8 @@ type DLL struct {
 	ovSetInk   *windows.LazyProc
 	ovClearInk *windows.LazyProc
 	ovHasInk   *windows.LazyProc
+	ovSetHUD   *windows.LazyProc
+	ovClearHUD *windows.LazyProc
 
 	uiRun          *windows.LazyProc
 	uiOpenSettings *windows.LazyProc
@@ -147,6 +149,8 @@ func Load(binDir string) (*DLL, error) {
 		ovSetInk:       mod.NewProc("dd_overlay_set_ink_mode"),
 		ovClearInk:     mod.NewProc("dd_overlay_clear_ink"),
 		ovHasInk:       mod.NewProc("dd_overlay_has_ink"),
+		ovSetHUD:       mod.NewProc("dd_overlay_set_hud"),
+		ovClearHUD:     mod.NewProc("dd_overlay_clear_hud"),
 		uiRun:          mod.NewProc("dd_ui_run"),
 		uiOpenSettings: mod.NewProc("dd_ui_open_settings"),
 		uiCloseSet:     mod.NewProc("dd_ui_close_settings"),
@@ -576,6 +580,24 @@ func (d *DLL) ClearInk() {
 func (d *DLL) HasInk() bool {
 	r, _, _ := d.ovHasInk.Call()
 	return int32(r) != 0
+}
+
+func (d *DLL) SetHUD(kind, text string, ttlMS int) {
+	if d == nil || d.ovSetHUD == nil {
+		return
+	}
+	k, err1 := cstr(kind)
+	t, err2 := cstr(text)
+	if err1 == nil && err2 == nil {
+		d.ovSetHUD.Call(uintptr(unsafe.Pointer(k)), uintptr(unsafe.Pointer(t)), uintptr(int32(ttlMS)))
+	}
+}
+
+func (d *DLL) ClearHUD() {
+	if d == nil || d.ovClearHUD == nil {
+		return
+	}
+	d.ovClearHUD.Call()
 }
 
 // ---- Native Win32 WebView2 UI Host & System Tray ----

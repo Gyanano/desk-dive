@@ -32,6 +32,12 @@ struct Stroke {
     std::vector<D2D1_POINT_2F> pts;
 };
 
+struct HudItem {
+    std::string kind; // "caption", "partial", "notice", "reply"
+    std::string text;
+    ULONGLONG expire_tick = 0; // 0 = persist until cleared/replaced
+};
+
 struct OverlayState {
     std::mutex mu;
     HWND hwnd = nullptr;
@@ -43,11 +49,16 @@ struct OverlayState {
 
     std::vector<AnnItem> anns;
     std::vector<Stroke> strokes;
+    HudItem hud;
+    int anchor_cx = 0;
+    int anchor_bottom = 68;
 
     ComPtr<ID2D1Factory> d2d;
     ComPtr<IDWriteFactory> dwrite;
     ComPtr<IDWriteTextFormat> text_fmt;
     ComPtr<IDWriteTextFormat> step_fmt;
+    ComPtr<IDWriteTextFormat> hud_title_fmt;
+    ComPtr<IDWriteTextFormat> hud_body_fmt;
     ComPtr<ID2D1DCRenderTarget> rt;
 
     HDC mem_dc = nullptr;
@@ -206,6 +217,18 @@ bool ensure_d2d_surface(OverlayState& ov) {
         ov.dwrite->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_BOLD,
                                     DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                                     11.0f, L"zh-CN", ov.step_fmt.GetAddressOf());
+        ov.dwrite->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                    11.5f, L"zh-CN", ov.hud_title_fmt.GetAddressOf());
+        if (ov.hud_title_fmt) {
+            ov.hud_title_fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        }
+        ov.dwrite->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                    13.0f, L"zh-CN", ov.hud_body_fmt.GetAddressOf());
+        if (ov.hud_body_fmt) {
+            ov.hud_body_fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+        }
     }
     if (!ov.rt) {
         D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
@@ -326,11 +349,86 @@ void draw_callout_pill(
     }
 }
 
+void draw_hud_card(OverlayState& ov, const HudItem& hud, int anchor_cx, int anchor_bottom) {
+    if (hud.text.empty() || !ov.hud_body_fmt || !ov.dwrite) return;
+    std::wstring wtext = utf8_to_wide(hud.text);
+    if (wtext.empty()) return;
+
+    const bool is_reply = (hud.kind == "reply");
+    const bool is_partial = (hud.kind == "partial");
+    const float max_body_w = 420.0f;
+    const float max_body_h = is_reply ? 240.0f : 96.0f;
+
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(ov.dwrite->CreateTextLayout(wtext.c_str(), UINT32(wtext.size()),
+                                           ov.hud_body_fmt.Get(), max_body_w, max_body_h,
+                                           layout.GetAddressOf())) || !layout) {
+        return;
+    }
+    DWRITE_TEXT_METRICS m{};
+    layout->GetMetrics(&m);
+
+    const float cx = (anchor_cx > 0) ? float(anchor_cx) : float(ov.width) * 0.5f;
+    const float top_y = float(std::max(64, anchor_bottom + 8));
+
+    ComPtr<ID2D1SolidColorBrush> bg, border, fg;
+    if (is_reply) {
+        const float card_w = std::clamp(std::max(248.0f, m.widthIncludingTrailingWhitespace + 32.0f), 248.0f, 452.0f);
+        const float card_h = std::clamp(m.height + 46.0f, 66.0f, 290.0f);
+        const float left = std::clamp(cx - card_w * 0.5f, 12.0f, std::max(12.0f, float(ov.width) - card_w - 12.0f));
+        const float top = std::clamp(top_y, 12.0f, std::max(12.0f, float(ov.height) - card_h - 12.0f));
+        D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(D2D1::RectF(left, top, left + card_w, top + card_h), 14.0f, 14.0f);
+
+        ov.rt->CreateSolidColorBrush(D2D1::ColorF(0.04f, 0.04f, 0.05f, 0.86f), bg.GetAddressOf());
+        ov.rt->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.16f), border.GetAddressOf());
+        ov.rt->CreateSolidColorBrush(D2D1::ColorF(0.94f, 0.94f, 0.96f, 0.96f), fg.GetAddressOf());
+        ov.rt->FillRoundedRectangle(rr, bg.Get());
+        ov.rt->DrawRoundedRectangle(rr, border.Get(), 1.0f);
+
+        ComPtr<ID2D1SolidColorBrush> dot_b, title_b, hint_b;
+        ov.rt->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.95f), dot_b.GetAddressOf());
+        ov.rt->CreateSolidColorBrush(D2D1::ColorF(0.96f, 0.96f, 0.97f, 0.92f), title_b.GetAddressOf());
+        ov.rt->CreateSolidColorBrush(D2D1::ColorF(0.63f, 0.63f, 0.67f, 0.72f), hint_b.GetAddressOf());
+
+        ov.rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(left + 16.0f, top + 17.0f), 3.0f, 3.0f), dot_b.Get());
+        if (ov.hud_title_fmt) {
+            const wchar_t* title = L"DeskDive";
+            ov.hud_title_fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+            ov.rt->DrawText(title, UINT32(wcslen(title)), ov.hud_title_fmt.Get(),
+                            D2D1::RectF(left + 25.0f, top + 9.0f, left + 160.0f, top + 27.0f), title_b.Get());
+            const wchar_t* hint = L"\u70b9\u51fb\u7a7f\u900f";
+            ov.hud_title_fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+            ov.rt->DrawText(hint, UINT32(wcslen(hint)), ov.hud_title_fmt.Get(),
+                            D2D1::RectF(left + card_w - 110.0f, top + 9.0f, left + card_w - 16.0f, top + 27.0f), hint_b.Get());
+        }
+        ov.rt->DrawTextLayout(D2D1::Point2F(left + 16.0f, top + 32.0f), layout.Get(), fg.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    } else {
+        const float card_w = std::clamp(m.widthIncludingTrailingWhitespace + 32.0f, 120.0f, 452.0f);
+        const float card_h = std::clamp(m.height + 16.0f, 34.0f, 120.0f);
+        const float left = std::clamp(cx - card_w * 0.5f, 12.0f, std::max(12.0f, float(ov.width) - card_w - 12.0f));
+        const float top = std::clamp(top_y, 12.0f, std::max(12.0f, float(ov.height) - card_h - 12.0f));
+        D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(D2D1::RectF(left, top, left + card_w, top + card_h), 12.0f, 12.0f);
+
+        ov.rt->CreateSolidColorBrush(D2D1::ColorF(0.04f, 0.04f, 0.05f, 0.82f), bg.GetAddressOf());
+        ov.rt->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f), border.GetAddressOf());
+        ov.rt->CreateSolidColorBrush(
+            is_partial ? D2D1::ColorF(0.76f, 0.76f, 0.80f, 0.92f)
+                       : D2D1::ColorF(0.95f, 0.95f, 0.97f, 0.96f),
+            fg.GetAddressOf());
+        ov.rt->FillRoundedRectangle(rr, bg.Get());
+        ov.rt->DrawRoundedRectangle(rr, border.Get(), 1.0f);
+        ov.rt->DrawTextLayout(D2D1::Point2F(left + 16.0f, top + 8.0f), layout.Get(), fg.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+}
+
 void render_overlay(OverlayState& ov) {
     if (!ov.hwnd || !ensure_d2d_surface(ov)) return;
 
     std::vector<AnnItem> anns;
     std::vector<Stroke> strokes;
+    HudItem hud;
+    int anchor_cx = 0;
+    int anchor_bottom = 68;
     bool ink_mode = false;
     const ULONGLONG now = GetTickCount64();
     {
@@ -338,8 +436,14 @@ void render_overlay(OverlayState& ov) {
         ov.anns.erase(std::remove_if(ov.anns.begin(), ov.anns.end(),
                                      [now](const AnnItem& a) { return a.expire_tick <= now; }),
                       ov.anns.end());
+        if (!ov.hud.text.empty() && ov.hud.expire_tick != 0 && ov.hud.expire_tick <= now) {
+            ov.hud = HudItem{};
+        }
         anns = ov.anns;
         strokes = ov.strokes;
+        hud = ov.hud;
+        anchor_cx = ov.anchor_cx;
+        anchor_bottom = ov.anchor_bottom;
         ink_mode = ov.ink_mode;
     }
 
@@ -441,6 +545,9 @@ void render_overlay(OverlayState& ov) {
         }
     }
 
+    // Click-through Skydive-style HUD card (caption / partial / notice / reply)
+    draw_hud_card(ov, hud, anchor_cx, anchor_bottom);
+
     ov.rt->EndDraw();
 
     POINT pt_src{ 0, 0 };
@@ -497,12 +604,12 @@ LRESULT CALLBACK overlay_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_TIMER:
         if (wp == kTimerId) {
-            bool has_anns = false;
+            bool needs_tick = false;
             {
                 std::lock_guard<std::mutex> lock(g_ov.mu);
-                has_anns = !g_ov.anns.empty();
+                needs_tick = !g_ov.anns.empty() || !g_ov.hud.text.empty();
             }
-            if (has_anns) render_overlay(g_ov);
+            if (needs_tick) render_overlay(g_ov);
         }
         return 0;
     case WM_LBUTTONDOWN: {
@@ -585,6 +692,8 @@ void dd_internal_destroy_overlay() {
     g_ov.rt.Reset();
     g_ov.text_fmt.Reset();
     g_ov.step_fmt.Reset();
+    g_ov.hud_title_fmt.Reset();
+    g_ov.hud_body_fmt.Reset();
     g_ov.dwrite.Reset();
     g_ov.d2d.Reset();
     if (g_ov.mem_dc) {
@@ -623,4 +732,43 @@ DD_API void dd_overlay_clear_ink(void) {
 DD_API int dd_overlay_has_ink(void) {
     std::lock_guard<std::mutex> lock(g_ov.mu);
     return g_ov.strokes.empty() ? 0 : 1;
+}
+
+void dd_internal_set_island_anchor(int cx, int bottom_y) {
+    bool changed = false;
+    bool has_hud = false;
+    {
+        std::lock_guard<std::mutex> lock(g_ov.mu);
+        if (g_ov.anchor_cx != cx || g_ov.anchor_bottom != bottom_y) {
+            g_ov.anchor_cx = cx;
+            g_ov.anchor_bottom = bottom_y;
+            changed = true;
+        }
+        has_hud = !g_ov.hud.text.empty();
+    }
+    if (changed && has_hud && g_ov.hwnd) {
+        PostMessageW(g_ov.hwnd, kMsgRefresh, 0, 0);
+    }
+}
+
+DD_API void dd_overlay_set_hud(const char* kind, const char* text, int ttl_ms) {
+    {
+        std::lock_guard<std::mutex> lock(g_ov.mu);
+        if (!text || !text[0]) {
+            g_ov.hud = HudItem{};
+        } else {
+            g_ov.hud.kind = (kind && kind[0]) ? kind : "caption";
+            g_ov.hud.text = text;
+            g_ov.hud.expire_tick = (ttl_ms > 0) ? (GetTickCount64() + ULONGLONG(ttl_ms)) : 0;
+        }
+    }
+    if (g_ov.hwnd) PostMessageW(g_ov.hwnd, kMsgRefresh, 0, 0);
+}
+
+DD_API void dd_overlay_clear_hud(void) {
+    {
+        std::lock_guard<std::mutex> lock(g_ov.mu);
+        g_ov.hud = HudItem{};
+    }
+    if (g_ov.hwnd) PostMessageW(g_ov.hwnd, kMsgRefresh, 0, 0);
 }

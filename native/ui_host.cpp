@@ -18,6 +18,7 @@ using Microsoft::WRL::ComPtr;
 // Defined in overlay.cpp
 HWND dd_internal_create_overlay(HINSTANCE hinst);
 void dd_internal_destroy_overlay();
+void dd_internal_set_island_anchor(int cx, int bottom_y);
 
 namespace {
 
@@ -272,17 +273,29 @@ void activate_island_for_typing() {
     }
 }
 
+void sync_island_anchor() {
+    if (!g_ui.island_hwnd) return;
+    RECT rc{};
+    if (GetWindowRect(g_ui.island_hwnd, &rc)) {
+        dd_internal_set_island_anchor((rc.left + rc.right) / 2, rc.bottom);
+    }
+}
+
 LRESULT CALLBACK island_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_MOUSEACTIVATE:
         // Allow native window activation in muted text-input mode so Chinese IME attaches cleanly.
         return g_ui.listening ? MA_NOACTIVATE : MA_ACTIVATE;
+    case WM_MOVE:
+        sync_island_anchor();
+        return 0;
     case WM_SIZE:
         if (g_ui.island_ctrl) {
             RECT rc{};
             GetClientRect(hwnd, &rc);
             g_ui.island_ctrl->put_Bounds(rc);
         }
+        sync_island_anchor();
         return 0;
     case WM_DPICHANGED:
         return 0;
@@ -344,14 +357,15 @@ LRESULT CALLBACK host_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case kMsgResizeIsland:
         if (g_ui.island_hwnd) {
-            int new_w = std::clamp(int(wp), 240, 820);
-            int new_h = std::clamp(int(lp), 56, 620);
+            int new_w = std::clamp(int(wp), 240, 480);
+            int new_h = std::clamp(int(lp), 56, 64);
             RECT cur{};
             GetWindowRect(g_ui.island_hwnd, &cur);
             int cx = (cur.left + cur.right) / 2;
             int nx = std::clamp(cx - new_w / 2, 0, std::max(0, GetSystemMetrics(SM_CXSCREEN) - new_w));
             SetWindowPos(g_ui.island_hwnd, HWND_TOPMOST, nx, cur.top, new_w, new_h,
                          SWP_NOACTIVATE | (g_ui.island_visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+            sync_island_anchor();
         }
         return 0;
     case kMsgShowIsland:
@@ -453,8 +467,8 @@ DD_API int dd_ui_run(
     g_ui.tray_added = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
 
     // Top-center floating transparent Dynamic Island window
-    const int init_w = 500;
-    const int init_h = 84;
+    const int init_w = 280;
+    const int init_h = 58;
     const int start_x = (GetSystemMetrics(SM_CXSCREEN) - init_w) / 2;
     g_ui.island_hwnd = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -474,6 +488,7 @@ DD_API int dd_ui_run(
 
     // Create Direct2D fullscreen click-through overlay on the same UI thread
     dd_internal_create_overlay(hinst);
+    sync_island_anchor();
 
     if (!g_ui.island_visible) {
         open_settings_window();

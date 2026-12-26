@@ -95,6 +95,8 @@ DD_API void dd_overlay_clear_annotations(void);
 DD_API void dd_overlay_set_ink_mode(int enabled);
 DD_API void dd_overlay_clear_ink(void);
 DD_API int dd_overlay_has_ink(void);
+DD_API void dd_overlay_set_hud(const char* kind, const char* text, int ttl_ms);
+DD_API void dd_overlay_clear_hud(void);
 
 // ---- Native Win32 WebView2 UI Host & System Tray ----
 using dd_ui_event_fn = void(__stdcall*)(int event_id, const char* payload);

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -282,14 +283,16 @@ func New() (*App, error) {
 			if !a.isListening() {
 				return
 			}
-			if a.srv != nil {
-				a.srv.Broadcast(map[string]any{"type": "transcript", "text": text, "partial": partial})
+			if text == "" {
+				a.dll.ClearHUD()
+			} else if partial {
+				a.dll.SetHUD("partial", text, 0)
+			} else {
+				a.dll.SetHUD("caption", text, 3500)
 			}
 		},
 		OnClearUI: func() {
-			if a.srv != nil {
-				a.srv.Broadcast(map[string]any{"type": "transcript", "text": "", "partial": false})
-			}
+			a.dll.ClearHUD()
 			a.setState("IDLE", "")
 		},
 		TurnHoldMS:    cfg.Audio.TurnHoldMS,
@@ -322,7 +325,10 @@ func (a *App) setState(state, caption string) {
 	a.state = state
 	a.mu.Unlock()
 	if a.srv != nil {
-		a.srv.Broadcast(map[string]any{"type": "state", "state": state, "caption": caption})
+		a.srv.Broadcast(map[string]any{"type": "state", "state": state})
+	}
+	if caption != "" {
+		a.dll.SetHUD("notice", caption, 3500)
 	}
 }
 
@@ -358,6 +364,9 @@ func (a *App) setListening(active bool) {
 	if !active && a.coalescer != nil {
 		a.coalescer.Clear(false)
 	}
+	if !active {
+		a.dll.ClearHUD()
+	}
 	if a.srv != nil {
 		if !active {
 			a.srv.Broadcast(map[string]any{"type": "transcript", "text": "", "partial": false})
@@ -386,6 +395,7 @@ func (a *App) toggleDrawing() {
 func (a *App) clearAllAnnotations() {
 	a.dll.ClearAnnotations()
 	a.dll.ClearInk()
+	a.dll.ClearHUD()
 	a.mu.Lock()
 	wasDraw := a.drawing
 	a.drawing = false
@@ -446,14 +456,10 @@ func (a *App) dispatchInstruction(text string) {
 		Callbacks: agent.Callbacks{
 			OnState: a.setState,
 			OnReply: func(msg string) {
-				if a.srv != nil {
-					a.srv.Broadcast(map[string]any{"type": "reply", "text": msg})
-				}
+				a.dll.SetHUD("reply", msg, 9000)
 			},
 			OnNotice: func(msg string) {
-				if a.srv != nil {
-					a.srv.Broadcast(map[string]any{"type": "notice", "text": msg})
-				}
+				a.dll.SetHUD("notice", msg, 4000)
 			},
 			OnLog: a.logInfo,
 		},
@@ -554,22 +560,18 @@ func (a *App) onTrayEvent(id int) {
 		actual, err := autostart.SetEnabled(nil, "", !cur, "")
 		if err == nil {
 			a.logInfo("autostart_toggled", map[string]any{"enabled": actual})
-			if a.srv != nil {
-				msg := "已关闭开机自启动"
-				if actual {
-					msg = "已开启开机自启动"
-				}
-				a.srv.Broadcast(map[string]any{"type": "notice", "text": msg})
+			msg := "已关闭开机自启动"
+			if actual {
+				msg = "已开启开机自启动"
 			}
+			a.dll.SetHUD("notice", msg, 3500)
 		}
 		a.syncTray()
 	case trayExportLogs:
 		if zipPath, err := telemetry.ExportDiagnosticsZip(paths.LogDir(), paths.AppRoot(), a.cfg); err == nil {
 			_ = executor.ShellExecute("open", "explorer.exe")
 			_ = zipPath
-			if a.srv != nil {
-				a.srv.Broadcast(map[string]any{"type": "notice", "text": "已导出脱敏诊断日志"})
-			}
+			a.dll.SetHUD("notice", "已导出脱敏诊断日志", 3500)
 		}
 	case trayQuit:
 		a.Shutdown()
@@ -629,15 +631,13 @@ func (a *App) applySettings(u server.SettingsUpdate) error {
 		a.logInfo("onboarding_completed", map[string]any{"model": updated.Brain.Model, "autostart": u.Autostart})
 		if a.srv != nil {
 			a.srv.Broadcast(map[string]any{"type": "listening", "active": live})
-			a.srv.Broadcast(map[string]any{"type": "notice", "text": "基础配置已完成，DeskDive 灵动岛已启动"})
 		}
+		a.dll.SetHUD("notice", "基础配置已完成，DeskDive 灵动岛已启动", 3500)
 		return nil
 	}
 	a.syncTray()
 	a.logInfo("settings_saved", map[string]any{"model": updated.Brain.Model, "autostart": u.Autostart})
-	if a.srv != nil {
-		a.srv.Broadcast(map[string]any{"type": "notice", "text": "设置已保存并生效"})
-	}
+	a.dll.SetHUD("notice", "设置已保存并生效", 3500)
 	return nil
 }
 
@@ -697,6 +697,8 @@ func (a *App) voiceLoop() {
 	pcm := make([]int16, 1024)
 	ticker := time.NewTicker(40 * time.Millisecond)
 	defer ticker.Stop()
+	sysDictating := false
+	dictCheckTick := 0
 
 	for {
 		select {
@@ -704,7 +706,30 @@ func (a *App) voiceLoop() {
 			return
 		case <-ticker.C:
 			listening, gen := a.currentListenGen()
-			if !listening {
+			if listening {
+				dictCheckTick++
+				if dictCheckTick >= 6 {
+					dictCheckTick = 0
+					active := executor.IsSystemVoiceTypingActive()
+					if active != sysDictating {
+						sysDictating = active
+						a.logInfo("system_voice_typing", map[string]any{"active": active})
+						if active {
+							if a.coalescer != nil {
+								a.coalescer.Clear(false)
+							}
+							if a.srv != nil {
+								a.srv.Broadcast(map[string]any{"type": "level", "level": 0})
+							}
+						}
+					}
+				}
+			} else if sysDictating {
+				sysDictating = false
+				dictCheckTick = 0
+			}
+			wantMic := listening && !sysDictating
+			if !wantMic {
 				if micRunning {
 					aud.Stop()
 					micRunning = false
@@ -774,12 +799,22 @@ func (a *App) handleTranscript(text string, gen uint64) {
 	st := a.state
 	a.mu.Unlock()
 	pending := a.coalescer.PendingText()
+	fg := executor.ForegroundWindow()
+	fgDesc := strings.TrimSpace(fg.Title)
+	if fg.Process != "" {
+		if fgDesc != "" {
+			fgDesc = fmt.Sprintf("%s (%s)", fgDesc, fg.Process)
+		} else {
+			fgDesc = fg.Process
+		}
+	}
 	decision, src := a.gate.Classify(context.Background(), brain.GateInput{
-		Text:        text,
-		State:       st,
-		Context:     a.memory.FormatContext(2),
-		LastOutcome: a.memory.LastOutcome(),
-		Pending:     pending,
+		Text:          text,
+		State:         st,
+		Context:       a.memory.FormatContext(2),
+		LastOutcome:   a.memory.LastOutcome(),
+		Pending:       pending,
+		ForegroundApp: fgDesc,
 	})
 	if !a.isListeningGen(gen) {
 		return
@@ -791,9 +826,7 @@ func (a *App) handleTranscript(text string, gen uint64) {
 	case "mute":
 		a.cancelActive()
 		a.setListening(false)
-		if a.srv != nil {
-			a.srv.Broadcast(map[string]any{"type": "notice", "text": "已退出语音监听，画面监控已暂停"})
-		}
+		a.dll.SetHUD("notice", "已退出语音监听，画面监控已暂停", 3500)
 	case "cancel":
 		a.coalescer.Clear(true)
 		a.cancelActive()

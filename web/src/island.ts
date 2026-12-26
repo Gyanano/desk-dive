@@ -27,16 +27,10 @@ const confirmBtn = document.getElementById('confirm-btn')!;
 const stopBtn = document.getElementById('stop-btn')!;
 const drawBtn = document.getElementById('draw-btn')!;
 const settingsBtn = document.getElementById('settings-btn')!;
-const captionBar = document.getElementById('caption-bar')!;
-const replyCard = document.getElementById('reply-card')!;
-const replyBody = document.getElementById('reply-body')!;
-const replyClose = document.getElementById('reply-close')!;
 
 let listening = true;
 let composing = false;
 let agentState = 'IDLE';
-let captionTimer: number | undefined;
-let replyTimer: number | undefined;
 let lastW = 0;
 let lastH = 0;
 
@@ -50,9 +44,9 @@ const STATE_LABELS: Record<string, string> = {
 };
 
 function syncSize() {
-  const rect = rootEl.getBoundingClientRect();
-  const w = Math.max(listening ? 280 : 420, Math.ceil(rect.width) + 20);
-  const h = Math.max(60, Math.ceil(rect.height) + 12);
+  const rect = pillEl.getBoundingClientRect();
+  const w = Math.max(listening ? 268 : 412, Math.ceil(rect.width) + 20);
+  const h = 58;
   if (Math.abs(w - lastW) > 2 || Math.abs(h - lastH) > 2) {
     lastW = w;
     lastH = h;
@@ -70,59 +64,18 @@ function setListening(active: boolean) {
   promptForm.classList.toggle('hidden', active);
   waveEl.classList.toggle('active', active);
   if (!active) {
-    if (captionTimer) {
-      window.clearTimeout(captionTimer);
-      captionTimer = undefined;
-    }
-    captionBar.textContent = '';
-    captionBar.classList.add('hidden');
     updateWave(0);
   }
   syncSize();
 }
 
-function setState(state: string, caption?: string) {
+function setState(state: string) {
   agentState = state;
   statusText.textContent = STATE_LABELS[state] ?? state;
   const busy = state === 'THINKING' || state === 'ACTING';
   const paused = state === 'PAUSED';
   stopBtn.classList.toggle('hidden', !busy && !paused);
   confirmBtn.classList.toggle('hidden', !paused);
-  if (caption) {
-    showCaption(caption, false, 4000);
-  }
-  syncSize();
-}
-
-function showCaption(text: string, partial = false, autoHideMs = 4200) {
-  if (!text.trim()) {
-    captionBar.classList.add('hidden');
-    syncSize();
-    return;
-  }
-  captionBar.textContent = text;
-  captionBar.classList.toggle('partial', partial);
-  captionBar.classList.remove('hidden');
-  if (captionTimer) window.clearTimeout(captionTimer);
-  if (!partial && autoHideMs > 0) {
-    captionTimer = window.setTimeout(() => {
-      captionBar.classList.add('hidden');
-      syncSize();
-    }, autoHideMs);
-  }
-  syncSize();
-}
-
-function showReply(text: string) {
-  if (!text.trim()) return;
-  captionBar.classList.add('hidden');
-  replyBody.textContent = text;
-  replyCard.classList.remove('hidden');
-  if (replyTimer) window.clearTimeout(replyTimer);
-  replyTimer = window.setTimeout(() => {
-    replyCard.classList.add('hidden');
-    syncSize();
-  }, 12000);
   syncSize();
 }
 
@@ -149,10 +102,6 @@ stopBtn.addEventListener('click', () => {
 });
 confirmBtn.addEventListener('click', () => {
   void api('/api/action', { type: 'confirm' });
-});
-replyClose.addEventListener('click', () => {
-  replyCard.classList.add('hidden');
-  syncSize();
 });
 
 liveCore.addEventListener('mousedown', (e) => {
@@ -205,7 +154,7 @@ async function bootstrap() {
       const msg = JSON.parse(ev.data);
       switch (msg.type) {
         case 'state':
-          setState(String(msg.state || 'IDLE'), msg.caption ? String(msg.caption) : undefined);
+          setState(String(msg.state || 'IDLE'));
           break;
         case 'listening':
           setListening(Boolean(msg.active));
@@ -215,17 +164,9 @@ async function bootstrap() {
           updateWave(Number(msg.level) || 0);
           break;
         case 'transcript':
-          if (!listening) {
-            if (!msg.text) showCaption('', false, 0);
-            return;
-          }
-          showCaption(String(msg.text || ''), Boolean(msg.partial), msg.partial ? 0 : 4500);
-          break;
         case 'notice':
-          showCaption(String(msg.text || ''), false, 4500);
-          break;
         case 'reply':
-          showReply(String(msg.text || ''));
+          // Rendered on the click-through Direct2D overlay so the pill never blocks mouse input.
           break;
         case 'drawing':
           drawBtn.classList.toggle('active', Boolean(msg.active));
