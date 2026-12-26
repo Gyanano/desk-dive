@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DeskDive 偏好设置</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body class="transparent">
+  <div class="settings-card">
+    <div id="settings-header" class="settings-header drag-settings">
+      <div class="settings-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+            <path d="M6 4h6.2c4.2 0 6.8 3.1 6.8 8s-2.6 8-6.8 8H6V4zm3.2 2.9v10.2h2.8c2.4 0 3.8-1.9 3.8-5.1s-1.4-5.1-3.8-5.1H9.2z"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <div id="header-title" class="settings-title">偏好设置</div>
+          <div id="header-subtitle" class="settings-desc">修改后实时生效 · 仅本地安全存储</div>
+        </div>
+      </div>
+      <button id="close-btn" class="icon-btn no-drag" title="关闭">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div class="settings-body">
+      <section class="sec-card">
+        <div class="sec-head-row">
+          <div class="sec-title">模型连接</div>
+          <div class="preset-bar" role="group" aria-label="服务商预设">
+            <button type="button" class="preset-pill active" data-preset="deepseek">DeepSeek</button>
+            <button type="button" class="preset-pill" data-preset="openai">OpenAI</button>
+            <button type="button" class="preset-pill" data-preset="custom">自定义</button>
+          </div>
+        </div>
+
+        <label class="field">
+          <div class="field-label-row">
+            <span>API Key</span>
+            <span id="key-badge" class="status-badge">必填</span>
+          </div>
+          <div class="input-with-btn">
+            <input id="api-key" type="password" placeholder="sk-..." class="mono" autocomplete="off" />
+            <button id="toggle-key-vis" type="button" class="inline-eye" title="显示 / 隐藏 API Key" aria-label="切换密钥可见性">
+              <svg id="eye-show" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <svg id="eye-hide" class="hidden" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 8 10 8a9.74 9.74 0 0 0 5.39-1.61"></path>
+                <line x1="2" y1="2" x2="22" y2="22"></line>
+              </svg>
+            </button>
+          </div>
+          <span id="key-error" class="field-error hidden">请先填写 API Key</span>
+        </label>
+
+        <label class="field">
+          <span>API Base URL</span>
+          <input id="api-url" type="text" placeholder="https://api.deepseek.com/v1/chat/completions" class="mono" />
+        </label>
+
+        <div class="row-2">
+          <label class="field">
+            <span>视觉模型</span>
+            <input id="model" type="text" placeholder="deepseek-flash" class="mono" />
+          </label>
+          <label class="field">
+            <span>思考强度</span>
+            <select id="thinking">
+              <option value="disabled">关闭 (极速)</option>
+              <option value="low">低思考</option>
+              <option value="enabled">开启 / 默认</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="field">
+          <span>默认输入模式</span>
+          <div id="input-mode-group" class="segmented" role="group" aria-label="默认输入模式">
+            <button type="button" class="seg-btn active" data-mode="live">持续语音</button>
+            <button type="button" class="seg-btn" data-mode="ptt">按键说话</button>
+            <button type="button" class="seg-btn" data-mode="text">纯文本</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec-card compact">
+        <div class="switch-row">
+          <span>开机自动启动 DeskDive</span>
+          <button id="autostart-toggle" type="button" class="switch" aria-checked="false"></button>
+        </div>
+        <div class="row-divider"></div>
+        <div class="switch-row">
+          <span>记录本地脱敏使用日志（上限 8MB）</span>
+          <button id="log-toggle" type="button" class="switch on" aria-checked="true"></button>
+        </div>
+      </section>
+
+      <details class="sec-accordion">
+        <summary>
+          <span>安全白名单（可选，命中后跳过 F7 确认）</span>
+          <svg class="chev" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </summary>
+        <div class="accordion-body">
+          <label class="field">
+            <input id="wl-keywords" type="text" placeholder="关键词，如：删除临时文件, 修改测试配置" />
+          </label>
+          <div class="row-2">
+            <label class="field">
+              <input id="wl-hotkeys" type="text" placeholder="快捷键，如：alt+f4" />
+            </label>
+            <label class="field">
+              <input id="wl-apps" type="text" placeholder="应用，如：powershell" />
+            </label>
+          </div>
+          <label class="field">
+            <input id="wl-windows" type="text" placeholder="窗口标题关键词，如：测试沙盒" />
+          </label>
+        </div>
+      </details>
+    </div>
+
+    <div class="settings-footer">
+      <span id="footer-note" class="footer-note">仅本地保存 .env 与 config.yaml</span>
+      <div class="footer-actions">
+        <button id="cancel-btn" type="button" class="btn-ghost">取消</button>
+        <button id="save-btn" type="button" class="btn-primary">保存设置</button>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/src/settings.ts"></script>
+</body>
+</html>

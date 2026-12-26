@@ -1,48 +1,35 @@
 # AGENTS.md — DeskDive Setup & Runbook
 
-DeskDive is a Windows x64 desktop AI voice & vision assistant (Skydive-style top monochrome Dynamic Island, local CPU `SenseVoiceSmall INT8` + `Silero VAD`, and any OpenAI-compatible multimodal vision model API).
+DeskDive is a native Windows x64 multimodal AI voice & vision desktop assistant built with **Go (`CGO_ENABLED=0`) + TypeScript/WebView2 + C++20 (`desk_native.dll`)**.
 
-## Quick Launch
+## Repository Layout
 
-1. **Check environment readiness** (PowerShell 5.1 & 7 compatible):
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install.ps1 -CheckOnly
-   ```
-2. **If anything prints `False`, run the idempotent installer** (creates `.venv`, builds `native/driver.dll` if missing, downloads ~230 MB CPU voice models, generates `assets/desk_dive.ico`, and creates the `DeskDive` Desktop shortcut):
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install.ps1
-   ```
-3. **Configure API Key**:
-   - Only if the user supplies a key, write `DEEPSEEK_API_KEY=<key>` to `.env` (never print or commit `.env`).
-   - Users can also configure `API Key` / `API Base URL` / `model` via Tray or island menu → `偏好设置...`.
-4. **Launch**:
-   - Windowless desktop app:
-     ```powershell
-     powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Windowless
-     ```
-     (Or double-click `DeskDive.bat` / the Desktop `DeskDive` shortcut.)
-   - Foreground terminal with JSON logs:
-     ```powershell
-     powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1
-     ```
+- `cmd/desk-dive/` — application entry point, icon resource script, and PerMonitorV2 manifest.
+- `internal/` — pure-Go core packages (`agent`, `autostart`, `brain`, `config`, `executor`, `grounding`, `native`, `paths`, `runtime`, `safety`, `server`, `telemetry`, `utterance`).
+- `native/` — C++20 `desk_native.dll` (low-level hooks, DXGI capture + HDR LUT + WIC JPEG, UIA + WinRT OCR, WASAPI mic, `sherpa-onnx` C API, Direct2D overlay/ink, WebView2 host & tray).
+- `web/` — Vite + TypeScript monochrome UI compiled into `internal/server/webdist/` (embedded via `//go:embed`).
+- `tools/` — `build-release.ps1` and `download-models.ps1`.
+- `installer/DeskDive.iss` — per-user Inno Setup 6 script (`PrivilegesRequired=lowest`).
+
+## Build & Verify
+
+```powershell
+# Full portable release build (compiles native DLL, UI, Go exe, stages models & ZIP)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-release.ps1 -Zip
+
+# Run full Go test suite (requires bin\desk_native.dll built by native\build.ps1)
+$env:CGO_ENABLED = '0'
+go test -v ./...
+
+# Hardware & model self-check
+.\dist\DeskDive\DeskDive.exe --self-check
+```
 
 ## Rules For AI Agents
 
-- Never read, print, or commit `.env` or any API keys.
-- Never log raw user audio, screenshots, transcripts, clipboard text, window titles, or URLs (`telemetry.py` strips PII and caps `logs/usage.jsonl` at 8 MB).
-- Normal desktop actions proceed directly; high-risk blacklist items require `F7` unless overridden by `safety.whitelist`.
-- Preserve `Overlay` click-through (`WS_EX_TRANSPARENT`), `MicDock` non-activating (`WS_EX_NOACTIVATE`), `_CaptionBar` click-through, and `InkCanvas` click-through when not drawing.
-
-## Offline Verification Suite
-
-```powershell
-.\.venv\Scripts\python.exe tests\test_protocol.py
-.\.venv\Scripts\python.exe tests\test_ptc.py
-.\.venv\Scripts\python.exe tests\test_ai_loop_and_annotations.py
-.\.venv\Scripts\python.exe tests\test_skydive_live.py
-.\.venv\Scripts\python.exe tests\test_drivers.py
-.\.venv\Scripts\python.exe tests\test_audio.py
-.\.venv\Scripts\python.exe tests\test_app_packaging.py
-.\.venv\Scripts\python.exe tests\test_telemetry_privacy.py
-.\.venv\Scripts\python.exe tests\check_overlay.py
-```
+- Never read, print, commit, or package `.env` or any API keys.
+- Never bundle `logs/` or `.env` into `dist\DeskDive\`.
+- Never log raw audio, screenshots, transcripts, clipboard contents, window titles, or URLs (`internal/telemetry` strips PII and caps `logs/usage.jsonl` at 8 MB).
+- Never touch the real `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` registry key during automated tests.
+- Keep `desk_native.dll` compiling with zero warnings under MSVC `/std:c++20 /W4 /WX`.
+- Preserve `DeskDiveD2DOverlay` click-through (`WS_EX_TRANSPARENT`) when not drawing ink, and allow `WS_EX_NOACTIVATE` removal in muted text-input mode so Chinese IME works natively.

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DeskDive Island</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body class="transparent">
+  <div id="island-root" class="island-stack">
+    <div id="pill" class="island-pill">
+      <button id="mic-btn" class="mic-circle active" title="切换持续语音 / 静默输入框">
+        <svg id="mic-icon-on" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+          <path d="M5 10v1a7 7 0 0 0 14 0v-1"></path>
+          <line x1="12" y1="18" x2="12" y2="22"></line>
+          <line x1="8" y1="22" x2="16" y2="22"></line>
+        </svg>
+        <svg id="mic-icon-off" class="hidden" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="1" y1="1" x2="23" y2="23"></line>
+          <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6"></path>
+          <path d="M17 16.95A7 7 0 0 1 5 12v-1m14 0v1a7 7 0 0 1-.11 1.23"></path>
+          <line x1="12" y1="19" x2="12" y2="22"></line>
+          <line x1="8" y1="22" x2="16" y2="22"></line>
+        </svg>
+      </button>
+
+      <!-- Active live mode core -->
+      <div id="live-core" class="live-core drag-handle">
+        <div id="wave" class="wave">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <span id="status-text" class="status-text">就绪</span>
+      </div>
+
+      <!-- Muted unified input capsule -->
+      <form id="prompt-form" class="prompt-form hidden">
+        <input id="prompt-input" type="text" placeholder="告诉 DeskDive 你想做什么..." autocomplete="off" />
+      </form>
+
+      <div class="island-actions">
+        <button id="confirm-btn" class="action-pill invert hidden" title="确认执行 (F7)">F7</button>
+        <button id="stop-btn" class="action-pill hidden" title="停止 (Esc)">■</button>
+        <button id="draw-btn" class="icon-btn" title="屏幕标注画笔 (Alt+D)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+          </svg>
+        </button>
+        <button id="settings-btn" class="icon-btn" title="偏好设置">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="caption-bar" class="caption-bar hidden"></div>
+
+    <div id="reply-card" class="reply-card hidden">
+      <div class="reply-head">
+        <span class="reply-dot"></span>
+        <span>DeskDive</span>
+        <button id="reply-close" class="reply-close" title="关闭">×</button>
+      </div>
+      <div id="reply-body" class="reply-body"></div>
+    </div>
+  </div>
+  <script type="module" src="/src/island.ts"></script>
+</body>
+</html>
